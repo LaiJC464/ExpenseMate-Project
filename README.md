@@ -5,6 +5,10 @@
 ExpenseMate is a personal expense tracking application developed as a term project. It allows users to record, manage, and monitor expenses across web, desktop, and Android platforms.
 
 
+## Project Presentation
+
+[![ExpenseMate Presentation](https://img.youtube.com/vi/VPvFuWX1HeY/0.jpg)](https://youtu.be/VPvFuWX1HeY)
+
 
 \## Features
 
