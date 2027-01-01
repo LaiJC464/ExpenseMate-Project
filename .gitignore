@@ -1,0 +1,37 @@
+# Node.js dependencies
+node_modules/
+
+# Generated expense data
+server_src/expenses.json
+
+# Electron build files
+electron_src/dist/
+electron_src/out/
+electron_src/build/
+
+# Android / Gradle generated files
+.gradle/
+**/.gradle/
+**/build/
+local.properties
+*.iml
+
+# Android Studio files
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Compiled files
+*.class
+*.jar
+*.apk
+*.aab
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs
+*.log

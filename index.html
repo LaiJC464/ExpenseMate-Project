@@ -1,0 +1,481 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ExpenseMate</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  font-family: Arial, sans-serif;
+  background: #f3f4f6;
+  margin: 0;
+  padding: 30px;
+  color: #222;
+}
+
+.container { max-width: 950px; margin: auto; }
+h1 { color: #334155; }
+
+.card {
+  background: white;
+  padding: 22px;
+  border-radius: 12px;
+  margin-bottom: 20px;
+  box-shadow: 0 2px 8px #00000010;
+}
+
+.stats { display: flex; gap: 15px; flex-wrap: wrap; }
+.stat { flex: 1; min-width: 150px; }
+.stat h2 { color: #2563eb; margin-bottom: 0; }
+
+input, select, button {
+  padding: 11px;
+  border-radius: 6px;
+  border: 1px solid #ddd;
+  font-size: 14px;
+}
+
+input, select {
+  width: 100%;
+  margin: 6px 0 12px;
+}
+
+button {
+  background: #2563eb;
+  color: white;
+  border: none;
+  cursor: pointer;
+  margin: 3px;
+}
+
+button:hover { background: #1d4ed8; }
+.delete { background: #dc2626; }
+.delete:hover { background: #b91c1c; }
+.edit { background: #64748b; }
+.edit:hover { background: #475569; }
+
+table { width: 100%; border-collapse: collapse; }
+th, td {
+  text-align: left;
+  padding: 12px 8px;
+  border-bottom: 1px solid #eee;
+}
+
+.empty { text-align: center; color: #888; padding: 25px; }
+.filters { display: flex; gap: 15px; flex-wrap: wrap; }
+.filters > div { flex: 1; min-width: 180px; }
+#status { color: #64748b; }
+#activityLog {
+  white-space: pre-wrap;
+  background: #f3f4f6;
+  padding: 12px;
+  border-radius: 6px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+  <h1>ExpenseMate</h1>
+  <p>Personal Expense Tracker</p>
+  <p id="status">Connecting to server...</p>
+
+  <div class="stats">
+    <div class="card stat">
+      <p>Total Expenses</p>
+      <h2 id="total">NT$0</h2>
+    </div>
+    <div class="card stat">
+      <p>Number of Expenses</p>
+      <h2 id="count">0</h2>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 id="formTitle">Add New Expense</h2>
+
+    <form id="expenseForm">
+      <label>Description</label>
+      <input id="description" type="text"
+        placeholder="e.g. Lunch" required>
+
+      <label>Amount (NT$)</label>
+      <input id="amount" type="number"
+        min="0.01" step="0.01" placeholder="100" required>
+
+      <label>Category</label>
+      <select id="category">
+        <option>Food</option>
+        <option>Transportation</option>
+        <option>Entertainment</option>
+        <option>Shopping</option>
+        <option>Education</option>
+        <option>Other</option>
+      </select>
+
+      <label>Date</label>
+      <input id="date" type="date" required>
+
+      <button type="submit" id="submitButton">Add Expense</button>
+      <button type="button" id="cancelButton"
+        class="edit" hidden>Cancel Edit</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <h2>Expense History</h2>
+
+    <div class="filters">
+      <div>
+        <label>Filter by Category</label>
+        <select id="filter">
+          <option value="All">All Categories</option>
+          <option>Food</option>
+          <option>Transportation</option>
+          <option>Entertainment</option>
+          <option>Shopping</option>
+          <option>Education</option>
+          <option>Other</option>
+        </select>
+      </div>
+
+      <div>
+        <label>Filter by Date</label>
+        <input type="date" id="dateFilter">
+      </div>
+    </div>
+
+    <button id="exportButton" hidden>Export Expenses to CSV</button>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Description</th>
+          <th>Amount</th>
+          <th>Category</th>
+          <th>Date</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="expenseList"></tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Monthly Summary</h2>
+    <label>Select Month</label>
+    <input type="month" id="summaryMonth">
+    <h3 id="monthlyTotal">Total: NT$0</h3>
+    <div id="categorySummary">No expenses found.</div>
+  </div>
+
+  <div class="card" id="electronFeatures" hidden>
+    <h2>Electron Features</h2>
+    <button id="viewLogButton">View Activity Log</button>
+    <div id="activityLog" hidden></div>
+  </div>
+
+</div>
+
+<script>
+const API = "/api/expenses";
+
+let expenses = [];
+let editingId = null;
+
+const form = document.getElementById("expenseForm");
+const isElectron = !!window.electronAPI;
+
+// Show Electron-only features
+if (isElectron) {
+  document.getElementById("electronFeatures").hidden = false;
+  document.getElementById("exportButton").hidden = false;
+}
+
+// Record activity through Electron IPC
+async function logActivity(message) {
+  if (!isElectron) return;
+
+  try {
+    await window.electronAPI.saveLog(message);
+  } catch (error) {
+    console.error("Could not save activity log:", error);
+  }
+}
+
+async function loadExpenses() {
+  try {
+    const response = await fetch(API);
+    if (!response.ok) throw new Error("Server error");
+
+    const data = await response.json();
+    expenses = data.expenses;
+
+    document.getElementById("status").textContent =
+      "Connected to ExpenseMate server";
+
+    renderExpenses();
+    loadSummary();
+  } catch (error) {
+    document.getElementById("status").textContent =
+      "Cannot connect to server. Check whether it is running.";
+    console.error(error);
+  }
+}
+
+form.addEventListener("submit", async function(event) {
+  event.preventDefault();
+
+  const expense = {
+    description: document.getElementById("description").value.trim(),
+    amount: Number(document.getElementById("amount").value),
+    category: document.getElementById("category").value,
+    date: document.getElementById("date").value
+  };
+
+  try {
+    const wasEditing = editingId !== null;
+    const oldId = editingId;
+
+    const url = wasEditing ? `${API}/${editingId}` : API;
+
+    const response = await fetch(url, {
+      method: wasEditing ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(expense)
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || "Request failed");
+    }
+
+    await logActivity(
+      `${wasEditing ? "Edited" : "Added"} expense: ${expense.description}, NT$${expense.amount}, ${expense.category}, ${expense.date}`
+    );
+
+    resetForm();
+    await loadExpenses();
+
+  } catch (error) {
+    alert("Could not save expense: " + error.message);
+  }
+});
+
+async function deleteExpense(id) {
+  if (!confirm("Delete this expense?")) return;
+
+  try {
+    const expense = expenses.find(e => e.id === id);
+
+    const response = await fetch(`${API}/${id}`, {
+      method: "DELETE"
+    });
+
+    const result = await response.json();
+
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || "Delete failed");
+    }
+
+    await logActivity(
+      `Deleted expense: ${expense.description}, NT$${expense.amount}, ${expense.category}, ${expense.date}`
+    );
+
+    await loadExpenses();
+
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+function editExpense(id) {
+  const expense = expenses.find(e => e.id === id);
+  if (!expense) return;
+
+  editingId = id;
+
+  document.getElementById("description").value = expense.description;
+  document.getElementById("amount").value = expense.amount;
+  document.getElementById("category").value = expense.category;
+  document.getElementById("date").value = expense.date;
+
+  document.getElementById("formTitle").textContent = "Edit Expense";
+  document.getElementById("submitButton").textContent = "Save Changes";
+  document.getElementById("cancelButton").hidden = false;
+
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+function resetForm() {
+  editingId = null;
+  form.reset();
+
+  document.getElementById("date").value =
+    new Date().toISOString().slice(0, 10);
+
+  document.getElementById("formTitle").textContent = "Add New Expense";
+  document.getElementById("submitButton").textContent = "Add Expense";
+  document.getElementById("cancelButton").hidden = true;
+}
+
+document.getElementById("cancelButton").addEventListener(
+  "click", resetForm
+);
+
+function renderExpenses() {
+  const list = document.getElementById("expenseList");
+  const categoryFilter = document.getElementById("filter").value;
+  const dateFilter = document.getElementById("dateFilter").value;
+
+  const visibleExpenses = expenses.filter(e =>
+    (categoryFilter === "All" || e.category === categoryFilter) &&
+    (!dateFilter || e.date === dateFilter)
+  );
+
+  list.innerHTML = "";
+
+  if (visibleExpenses.length === 0) {
+    list.innerHTML =
+      '<tr><td colspan="5" class="empty">No expenses found.</td></tr>';
+  }
+
+  visibleExpenses.forEach(expense => {
+    const row = document.createElement("tr");
+
+    const description = document.createElement("td");
+    description.textContent = expense.description;
+
+    const amount = document.createElement("td");
+    amount.textContent = "NT$" + Number(expense.amount).toLocaleString();
+
+    const category = document.createElement("td");
+    category.textContent = expense.category;
+
+    const date = document.createElement("td");
+    date.textContent = expense.date;
+
+    const action = document.createElement("td");
+
+    const editButton = document.createElement("button");
+    editButton.textContent = "Edit";
+    editButton.className = "edit";
+    editButton.addEventListener("click", () => editExpense(expense.id));
+
+    const deleteButton = document.createElement("button");
+    deleteButton.textContent = "Delete";
+    deleteButton.className = "delete";
+    deleteButton.addEventListener("click", () => deleteExpense(expense.id));
+
+    action.append(editButton, deleteButton);
+    row.append(description, amount, category, date, action);
+    list.appendChild(row);
+  });
+
+  const total = expenses.reduce(
+    (sum, expense) => sum + Number(expense.amount), 0
+  );
+
+  document.getElementById("total").textContent =
+    "NT$" + total.toLocaleString();
+
+  document.getElementById("count").textContent = expenses.length;
+}
+
+async function loadSummary() {
+  const month = document.getElementById("summaryMonth").value;
+  if (!month) return;
+
+  try {
+    const response = await fetch(
+      `${API}/summary?month=${encodeURIComponent(month)}`
+    );
+
+    const data = await response.json();
+    if (!response.ok || !data.success) throw new Error("Summary failed");
+
+    document.getElementById("monthlyTotal").textContent =
+      "Total: NT$" + data.total.toLocaleString();
+
+    const summary = document.getElementById("categorySummary");
+    summary.innerHTML = "";
+
+    const categories = Object.entries(data.categories);
+
+    if (categories.length === 0) {
+      summary.textContent = "No expenses found for this month.";
+      return;
+    }
+
+    categories.forEach(([category, amount]) => {
+      const p = document.createElement("p");
+      p.textContent = `${category}: NT$${amount.toLocaleString()}`;
+      summary.appendChild(p);
+    });
+
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// Export expenses using Electron IPC
+document.getElementById("exportButton").addEventListener(
+  "click", async () => {
+    try {
+      const result = await window.electronAPI.exportExpenses(expenses);
+
+      if (result) {
+        alert("Expenses exported successfully!");
+      }
+    } catch (error) {
+      alert("Export failed: " + error.message);
+    }
+  }
+);
+
+// Read and display local activity log using Electron IPC
+document.getElementById("viewLogButton").addEventListener(
+  "click", async () => {
+    const logArea = document.getElementById("activityLog");
+
+    try {
+      const log = await window.electronAPI.readLog();
+
+      logArea.textContent = log || "No activity recorded yet.";
+      logArea.hidden = false;
+
+    } catch (error) {
+      alert("Could not read activity log: " + error.message);
+    }
+  }
+);
+
+document.getElementById("filter").addEventListener(
+  "change", renderExpenses
+);
+
+document.getElementById("dateFilter").addEventListener(
+  "change", renderExpenses
+);
+
+document.getElementById("summaryMonth").addEventListener(
+  "change", loadSummary
+);
+
+document.getElementById("summaryMonth").value =
+  new Date().toISOString().slice(0, 7);
+
+resetForm();
+loadExpenses();
+</script>
+
+</body>
+</html>
